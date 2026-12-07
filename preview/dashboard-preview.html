@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte des applicatifs</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#171e2e; --border:#252e45; --text:#e6ebf5;
+    --muted:#8a96b0; --green:#2ecc71; --red:#e74c3c; --accent:#5b8cff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+       background:var(--bg);color:var(--text);min-height:100vh}
+  header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;
+         justify-content:space-between;padding:24px 32px;
+         border-bottom:1px solid var(--border)}
+  h1{font-size:22px}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  .live{display:inline-block;width:8px;height:8px;border-radius:50%;
+        background:var(--green);margin-left:6px;animation:pulse 1.6s infinite}
+  @keyframes pulse{50%{opacity:.3}}
+  input[type=search]{background:var(--panel);border:1px solid var(--border);
+        color:var(--text);padding:10px 14px;border-radius:10px;width:280px;
+        outline:none}
+  input[type=search]:focus{border-color:var(--accent)}
+  .filters{display:flex;gap:8px;padding:16px 32px}
+  .chip{background:var(--panel);border:1px solid var(--border);color:var(--muted);
+        padding:7px 14px;border-radius:999px;cursor:pointer;font-size:13px}
+  .chip.active{color:var(--text);border-color:var(--accent);background:#1d2a4a}
+  main{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));
+       gap:18px;padding:8px 32px 32px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;
+        padding:18px;transition:.2s;position:relative}
+  .card:hover{border-color:var(--accent);transform:translateY(-2px)}
+  .card.new{animation:pop .6s ease;border-color:var(--green)}
+  @keyframes pop{from{transform:scale(.9);opacity:0}to{transform:scale(1);opacity:1}}
+  .top{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .icon{font-size:24px}
+  .name{font-weight:600;font-size:16px}
+  .dot{width:10px;height:10px;border-radius:50%;margin-left:auto}
+  .dot.up{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .dot.down{background:var(--red)}
+  .meta{font-size:13px;color:var(--muted);line-height:1.8;
+        border-top:1px solid var(--border);padding-top:10px}
+  .meta b{color:var(--text);font-weight:500}
+  .btn{display:block;margin-top:14px;text-align:center;padding:9px;
+       border-radius:9px;background:var(--accent);color:#fff;
+       text-decoration:none;font-size:14px;font-weight:500}
+  .btn:hover{filter:brightness(1.15)}
+  .btn.off{background:#222a3d;color:var(--muted);pointer-events:none}
+  .toast{position:fixed;bottom:24px;right:24px;background:var(--panel);
+         border:1px solid var(--green);padding:12px 18px;border-radius:10px;
+         font-size:14px;opacity:0;transform:translateY(20px);transition:.3s}
+  .toast.show{opacity:1;transform:none}
+  .demo{margin-left:auto;background:#1d2a4a;border:1px solid var(--accent);
+        color:var(--text);padding:8px 14px;border-radius:10px;cursor:pointer}
+  .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🗺️ Carte des applicatifs</h1>
+    <div class="sub"><span id="count"></span> · maj auto <span class="live"></span></div>
+  </div>
+  <input type="search" id="search" placeholder="🔍 Rechercher...">
+</header>
+
+<div class="filters" id="filters">
+  <div class="chip active" data-f="all">Tous</div>
+  <div class="chip" data-f="up">🟢 En cours</div>
+  <div class="chip" data-f="down">🔴 Arrêtés</div>
+  <button class="demo" id="demo">➕ Simuler un nouveau container</button>
+</div>
+
+<main id="grid"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+// Données fictives (le vrai dashboard les lira depuis Docker en direct)
+const HOST = location.hostname || "192.168.1.50";
+let containers = [
+  {name:"candidatures", icon:"📋", image:"candidatures:latest", port:8080, up:true,  uptime:"2 jours", cpu:1, ram:85},
+  {name:"grafana",      icon:"📊", image:"grafana/grafana:11",  port:3000, up:true,  uptime:"5 heures", cpu:3, ram:210},
+  {name:"portainer",    icon:"🐳", image:"portainer-ce",        port:9443, up:true,  uptime:"3 jours", cpu:0, ram:40, https:true},
+  {name:"nginx-proxy",  icon:"🌐", image:"nginx:alpine",        port:80,   up:true,  uptime:"3 jours", cpu:0, ram:12},
+  {name:"postgres",     icon:"🗄️", image:"postgres:16",         port:5432, up:true,  uptime:"3 jours", cpu:2, ram:150, db:true},
+  {name:"old-test",     icon:"🧪", image:"busybox",             port:null, up:false, uptime:"Exited (0)"},
+];
+
+let filter = "all", query = "";
+const grid = document.getElementById("grid");
+
+function render(newName){
+  const list = containers.filter(c =>
+    (filter==="all" || (filter==="up")===c.up) &&
+    c.name.toLowerCase().includes(query));
+  const ups = containers.filter(c=>c.up).length;
+  document.getElementById("count").textContent =
+    `VM interne · ${ups} services actifs sur ${containers.length}`;
+
+  grid.innerHTML = list.length ? list.map(c => {
+    const link = c.port && !c.db
+      ? `<a class="btn" target="_blank" href="${c.https?'https':'http'}://${HOST}:${c.port}">🔗 Ouvrir</a>`
+      : `<a class="btn off">${c.db?'Pas d\'interface (base de données)':'Pas d\'interface'}</a>`;
+    return `<div class="card ${c.name===newName?'new':''}">
+      <div class="top"><span class="icon">${c.icon}</span>
+        <span class="name">${c.name}</span>
+        <span class="dot ${c.up?'up':'down'}"></span></div>
+      <div class="meta">
+        Image : <b>${c.image}</b><br>
+        ${c.port?`Port : <b>${c.port}</b><br>`:''}
+        ${c.up?'Up':'Statut :'} <b>${c.uptime}</b>
+        ${c.up&&c.ram?`<br>CPU <b>${c.cpu}%</b> · RAM <b>${c.ram} Mo</b>`:''}
+      </div>${link}</div>`;
+  }).join("") : `<div class="empty">Aucun container trouvé</div>`;
+}
+
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"), 3500);
+}
+
+document.getElementById("search").oninput = e => { query=e.target.value.toLowerCase(); render(); };
+document.querySelectorAll(".chip").forEach(ch => ch.onclick = () => {
+  document.querySelectorAll(".chip").forEach(x=>x.classList.remove("active"));
+  ch.classList.add("active"); filter = ch.dataset.f; render();
+});
+document.getElementById("demo").onclick = () => {
+  if(containers.some(c=>c.name==="wiki")) return;
+  containers.unshift({name:"wiki", icon:"📚", image:"wikijs:2", port:3001,
+                      up:true, uptime:"quelques secondes", cpu:1, ram:95});
+  render("wiki");
+  toast("🆕 Nouveau container détecté : « wiki » → carte ajoutée automatiquement");
+};
+
+render();
+</script>
+</body>
+</html>
