@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte des applicatifs</title>
+<style>
+:root{--bg:#0f1420;--panel:#171e2e;--border:#252e45;--text:#e6ebf5;--muted:#8a96b0;--green:#2ecc71;--red:#e74c3c;--accent:#5b8cff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:24px 32px;border-bottom:1px solid var(--border)}
+h1{font-size:22px}.sub{color:var(--muted);font-size:13px;margin-top:4px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-left:6px;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.3}}
+input[type=search]{background:var(--panel);border:1px solid var(--border);color:var(--text);padding:10px 14px;border-radius:10px;width:280px;outline:none}
+input[type=search]:focus{border-color:var(--accent)}
+.filters{display:flex;gap:8px;padding:16px 32px}
+.chip{background:var(--panel);border:1px solid var(--border);color:var(--muted);padding:7px 14px;border-radius:20px;cursor:pointer;font-size:13px}
+.chip.active{color:#fff;border-color:var(--accent);background:#1f2a4a}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;padding:8px 32px 40px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px;transition:.2s}
+.card:hover{border-color:var(--accent);transform:translateY(-2px)}
+.card.new{animation:pop .8s}
+@keyframes pop{from{transform:scale(.9);opacity:0;border-color:var(--green)}}
+.top{display:flex;align-items:center;gap:12px}.icon{font-size:28px}
+.name{font-weight:600}.img{color:var(--muted);font-size:12px;word-break:break-all}
+.dot{margin-left:auto;width:10px;height:10px;border-radius:50%}
+.up{background:var(--green)}.down{background:var(--red)}
+.meta{margin:14px 0;color:var(--muted);font-size:13px}
+.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:8px 14px;border-radius:8px;font-size:13px}
+.btn.off{background:#2a3350;color:var(--muted);pointer-events:none}
+.empty{padding:40px 32px;color:var(--muted)}
+.toast{position:fixed;bottom:24px;right:24px;background:var(--panel);border:1px solid var(--green);padding:12px 18px;border-radius:10px;opacity:0;transition:.3s}
+.toast.show{opacity:1}
+</style></head><body>
+<header><div><h1>🗺️ Carte des applicatifs<span class="live"></span></h1><div class="sub" id="sub">Chargement…</div></div>
+<input type="search" id="search" placeholder="Rechercher une application…"></header>
+<div class="filters"><span class="chip active" data-f="all">Tous</span><span class="chip" data-f="up">En cours</span><span class="chip" data-f="down">Arrêtés</span></div>
+<div class="grid" id="grid"></div><div class="toast" id="toast"></div>
+<script>
+let data=[],known=null,filter='all',query='';
+const HOST_CFG={{ host|tojson }};
+const grid=document.getElementById('grid');
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function link(c){if(!c.url)return null;return c.url.replace('HOST',HOST_CFG||location.hostname)}
+function render(newOnes){
+  const list=data.filter(c=>(filter==='all'||(filter==='up'?c.up:!c.up))&&(c.name+c.image).toLowerCase().includes(query));
+  document.getElementById('sub').textContent=data.filter(c=>c.up).length+' en cours · '+data.filter(c=>!c.up).length+' arrêtés · mise à jour en direct';
+  if(!list.length){grid.innerHTML='<div class="empty">Aucun résultat</div>';return}
+  grid.innerHTML=list.map(c=>{const u=link(c);return `<div class="card ${newOnes&&newOnes.includes(c.id)?'new':''}"><div class="top"><span class="icon">${esc(c.icon)}</span><div><div class="name">${esc(c.name)}</div><div class="img">${esc(c.image)}</div></div><span class="dot ${c.up?'up':'down'}"></span></div><div class="meta">${c.ports.length?'Ports : '+c.ports.join(', '):'Aucun port publié'} · ${esc(c.status)}</div>${u?`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">Ouvrir ↗</a>`:'<span class="btn off">Pas de lien</span>'}</div>`}).join('')
+}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3500)}
+async function load(){
+  const r=await fetch('/api/containers');data=await r.json();
+  const ids=data.map(c=>c.id);let fresh=[];
+  if(known){fresh=ids.filter(i=>!known.includes(i));if(fresh.length)toast('🆕 Nouveau container : '+fresh.join(', '))}
+  known=ids;render(fresh)
+}
+document.getElementById('search').oninput=e=>{query=e.target.value.toLowerCase();render()};
+document.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));ch.classList.add('active');filter=ch.dataset.f;render()});
+load();
+function connect(){const es=new EventSource('/events');es.onmessage=e=>{if(e.data==='update')load()};es.onerror=()=>{es.close();setTimeout(connect,3000)}}
+connect();setInterval(load,60000);
+</script></body></html>

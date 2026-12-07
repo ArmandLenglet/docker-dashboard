@@ -1,0 +1,13 @@
+services:
+  dashboard:
+    build: .
+    image: docker-dashboard:latest
+    container_name: docker-dashboard
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    environment:
+      - DASHBOARD_HOST=
+      - SHOW_NO_PORT=true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
